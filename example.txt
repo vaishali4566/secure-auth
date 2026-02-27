@@ -1,0 +1,360 @@
+🚀 “SecureAuth Pro Module” - Session Management System - a reusable secure authentication layer with Redis-backed session management, sliding window rate limiting, token rotation, and Dockerized infrastructure.
+
+Includes:
+
+Sliding rate limiter
+Single device login
+Token rotation
+Suspicious behavior score
+Dockerized architecture
+
+Redis-based session storage
+Device fingerprint tracking
+Single active session enforcement
+Automatic session kill on suspicious activity
+Session inactivity timeout
+Token rotation
+Forced logout via WebSocket
+
+It watches:
+
+Who logged in
+From where
+From which device
+How many times
+Is behavior suspicious?
+
+
+🔐 Step 1: User Logs In
+
+User enters:
+
+email
+password
+
+Backend does:
+
+Check user in MongoDB
+Validate password
+
+Generate:
+
+Access Token (short life, 15 min)
+Refresh Token (long life)
+
+Now the Advanced Part 👇
+
+Instead of just sending tokens...
+
+We also:
+
+Store session inside Redis:
+
+session:userId → {
+   device: fingerprint,
+   ip: 123.45.xx.xx,
+   lastActive: timestamp
+}
+TTL: 15 minutes
+
+So Redis is acting like live security brain.
+
+📱 Step 2: Device Fingerprint Saved
+
+We detect:
+
+Browser type
+OS
+Screen size
+IP
+
+We create a small unique hash. - deviceHash = sha256(browser + os + screen + ip)
+
+This means:
+
+If someone steals token
+And logs in from another device
+→ We detect mismatch.
+
+🎯 Why it is needed?
+
+Imagine:
+
+User logs in from laptop.
+Hacker steals token.
+Hacker tries to use token from different computer.
+If we compare deviceHash:
+
+Original ≠ New device
+
+→ Immediately logout.
+
+🚦 Step 3: Every API Request
+
+Whenever user calls:
+
+GET /profile
+POST /course
+
+Middleware checks:
+
+Is token valid?
+Does Redis session exist?
+Is device same?
+Is IP changed?
+Is session expired?
+
+If anything wrong → logout immediately.
+
+🔄 Step 4: Token Rotation (Very Important)
+
+Every time refresh token is used:
+Old refresh token is deleted
+New one is generated
+
+Redis updated
+
+So if someone steals old token,
+It becomes useless.
+
+This prevents:
+Replay attacks.
+
+🚫 Step 5: Suspicious Behavior
+
+We track:
+
+Too many failed logins
+IP change
+Rapid API spam
+Token reuse attempt
+Redis stores:
+risk:userId → score
+
+If score > threshold:
+
+→ Auto logout
+→ Force re-login
+→ Lock account temporarily
+
+System protects itself.
+
+📡 Step 6: Single Active Session Mode
+
+If enabled:
+
+When user logs in from new device:
+Old session in Redis is deleted.
+If old tab still open:
+WebSocket sends:
+“Session expired”
+
+User auto logged out.
+
+Like Netflix.
+
+⏳ Step 7: Inactivity Auto Logout
+
+If user inactive for 15 minutes:
+Redis key auto expires.
+Next API call → unauthorized.
+
+🐳 Where Docker Comes In
+
+Everything runs inside containers:
+
+client
+server
+mongo
+redis
+nginx
+
+If server crashes,
+Redis still alive.
+
+If redis restarts,
+Sessions clean.
+
+It makes system isolated and clean.
+
+
+🔄 2️⃣ Token Rotation
+🧠 What is it?
+
+Normally:
+
+User gets Refresh Token (valid 7 days)
+That same refresh token works forever.
+
+That is risky.
+
+Token rotation means:
+
+Every time refresh token is used,
+We:
+
+Delete old refresh token
+Generate new refresh token
+Save new one in Redis
+Old one becomes invalid.
+
+🎯 Why needed?
+
+If attacker steals refresh token:
+He cannot reuse it later,
+because system already rotated it.
+
+
+⏳ 3️⃣ Redis Session Store
+🧠 What is it?
+
+Instead of trusting JWT alone,
+We also store session in Redis:
+
+session:userId
+
+With:
+
+device
+ip
+lastActive
+
+TTL = 15 minutes
+
+🎯 Why needed?
+
+JWT alone is stateless.
+Server cannot “kill” it easily.
+
+But with Redis:
+If suspicious:
+DEL session:userId
+User instantly logged out.
+
+🚦 4️⃣ Sliding Window Rate Limiter
+🧠 What is it?
+
+Instead of simple “5 requests per minute”,
+
+Sliding window tracks:
+
+How many requests in last 60 seconds continuously.
+
+Redis stores:
+
+ZADD ip:123 timestamp
+
+If more than threshold,
+Block temporarily.
+
+🎯 Why needed?
+
+Stops:
+
+✔ Brute force attacks
+✔ API spamming
+✔ Bot flooding
+
+
+📊 5️⃣ Risk Score Engine
+🧠 What is it?
+
+Every suspicious action adds score.
+
+Example:
+
+Action	Score
+Wrong password	+10
+IP changed	+20
+Fast API calls	+10
+Device mismatch	+30
+
+Redis:
+
+risk:userId = 45
+
+If > 50:
+
+Lock account
+
+Force logout
+
+🎯 Why needed?
+
+Instead of banning instantly,
+System decides intelligently.
+
+Used in banking apps.
+
+
+🔁 6️⃣ Single Active Session
+🧠 What is it?
+
+Only one session allowed per user.
+
+If same user logs in again:
+Old Redis session deleted.
+
+Old tab → auto logout via WebSocket.
+🎯 Why needed?
+
+✔ Account sharing prevention
+✔ Prevent multiple-device misuse
+
+Used in Netflix.
+
+🌍 7️⃣ IP Change Detection
+
+If:
+
+User logs in from India.
+
+5 minutes later same token used from US.
+
+Very suspicious.
+
+We compare:
+
+stored_ip !== current_ip
+
+Increase risk score.
+
+⏱️ 8️⃣ Inactivity Auto Expiry
+
+Redis supports TTL.
+
+When creating session:
+
+EXPIRE session:userId 900
+
+900 seconds = 15 minutes.
+
+If user inactive:
+Redis auto deletes session.
+
+🐳 9️⃣ Docker Role
+
+Docker helps:
+
+Server isolated
+
+Redis isolated
+
+Mongo isolated
+
+Secure internal network
+
+No direct Redis exposure
+
+Better production simulation.
+
+
+SecureAuth Pro:
+✔ device verified
+✔ token rotated
+✔ session controlled by Redis
+✔ risk score calculated
+✔ IP monitored
+✔ rate limit applied
+✔ forced logout possible
+✔ dockerized infra
